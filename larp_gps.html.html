@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>LARP GPS — Location Simulator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#182438;--panel2:#213149;--muted:#9aabc1;--accent:#58d6a0;--blue:#70a7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fb;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:18px 18px 12px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:800;font-size:21px;letter-spacing:.2px}.brand span{color:var(--accent)}
+.pill{font-size:11px;color:var(--accent);border:1px solid #34785f;border-radius:30px;padding:6px 9px}
+main{padding:0 14px 22px;max-width:760px;margin:auto}
+.searchrow{display:flex;gap:8px;margin-bottom:10px}
+input{min-width:0;flex:1;background:var(--panel);border:1px solid #31435c;border-radius:12px;color:white;padding:13px;font-size:15px;outline:none}
+button{border:0;border-radius:12px;padding:12px 14px;font-weight:700;color:#0b1722;background:var(--accent);font-size:14px}
+button.secondary{background:var(--panel2);color:#eef4fc;border:1px solid #344760}
+#map{height:min(48vh,430px);min-height:280px;border-radius:17px;overflow:hidden;border:1px solid #34445b;z-index:1}
+.hint{font-size:12px;color:var(--muted);margin:8px 3px 13px}
+.card{background:var(--panel);border:1px solid #2b3b52;border-radius:16px;padding:14px;margin-top:12px}
+.kicker{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:1px}
+.coords{font-size:23px;font-weight:750;letter-spacing:.2px;margin:7px 0 3px;font-variant-numeric:tabular-nums}
+.place{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#111d2e;border-radius:12px;padding:11px}.stat strong{display:block;font-size:18px;margin-top:4px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+.controls button{width:100%}
+label{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin:12px 0 7px}
+input[type=range]{width:100%;padding:0;accent-color:var(--accent)}
+select{background:var(--panel2);color:white;border:1px solid #344760;border-radius:10px;padding:10px;font-size:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.directions{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px}
+.directions button{padding:11px 4px}
+.note{font-size:11px;line-height:1.5;color:var(--muted);margin:13px 3px}
+.leaflet-control-attribution{font-size:9px!important}
+@media(max-width:390px){.coords{font-size:19px}.controls button{padding:11px 8px}}
+</style>
+</head>
+<body>
+<header><div class="brand">LARP <span>GPS</span></div><div class="pill">SIMULATOR MODE</div></header>
+<main>
+  <div class="searchrow">
+    <input id="search" placeholder="Search a city or address…" autocomplete="off">
+    <button id="searchBtn">Search</button>
+  </div>
+  <div id="map"></div>
+  <div class="hint">Tap anywhere on the map to move your simulated pin, or search for a place.</div>
+
+  <section class="card">
+    <div class="kicker">SIMULATED LOCATION</div>
+    <div class="coords" id="coords">-33.8688, 151.2093</div>
+    <div class="place" id="place">Sydney, Australia · fictional display only</div>
+  </section>
+
+  <section class="card">
+    <div class="grid">
+      <div class="stat"><div class="kicker">SIMULATED SPEED</div><strong id="speedReadout">0 km/h</strong></div>
+      <div class="stat"><div class="kicker">DISTANCE MOVED</div><strong id="distance">0.00 km</strong></div>
+    </div>
+    <label><span>Movement speed</span><strong id="speedLabel">5 km/h</strong></label>
+    <input id="speed" type="range" min="1" max="200" value="5">
+    <div class="row" style="margin-top:12px"><span class="kicker">MOVEMENT MODE</span>
+      <select id="mode"><option value="walk">Walking</option><option value="run">Running</option><option value="drive">Driving</option><option value="flight">Flying</option></select>
+    </div>
+    <div class="directions">
+      <button class="secondary" data-dir="NW">↖</button><button class="secondary" data-dir="N">↑ North</button><button class="secondary" data-dir="NE">↗</button>
+      <button class="secondary" data-dir="W">← West</button><button class="secondary" id="toggle">▶ Start</button><button class="secondary" data-dir="E">East →</button>
+      <button class="secondary" data-dir="SW">↙</button><button class="secondary" data-dir="S">↓ South</button><button class="secondary" data-dir="SE">↘</button>
+    </div>
+    <div class="controls">
+      <button id="useSearch" class="secondary">Use map pin</button>
+      <button id="reset" class="secondary">Reset simulator</button>
+    </div>
+  </section>
+  <p class="note">This is a pretend-location simulator for role-play. It only changes the marker and coordinates shown on this webpage; it does not alter your iPhone's GPS or the location reported to other apps. Map and place search need an internet connection. Map data © OpenStreetMap contributors.</p>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const map = L.map('map').setView([-33.8688,151.2093],13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    maxZoom:19, attribution:'© OpenStreetMap'
+  }).addTo(map);
+  let pos = L.latLng(-33.8688,151.2093), moved = 0, running = false, timer = null;
+  const marker = L.marker(pos,{draggable:true}).addTo(map);
+  marker.bindPopup('Simulated location');
+  let destination = null;
+  function update(){
+    $('coords').textContent = `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}`;
+    $('distance').textContent = moved.toFixed(2)+' km';
+    $('place').textContent = 'Selected map position · fictional display only';
+    marker.setLatLng(pos);
+  }
+  function setPos(p, center=false){
+    pos = L.latLng(p.lat,p.lng); update();
+    if(center) map.panTo(pos);
+  }
+  map.on('click', e => { stop(); setPos(e.latlng); });
+  marker.on('dragend', e => { stop(); setPos(e.target.getLatLng()); });
+  $('speed').addEventListener('input', e => {
+    $('speedLabel').textContent = e.target.value+' km/h';
+    if(!running) $('speedReadout').textContent='0 km/h';
+  });
+  function stop(){
+    running=false; clearInterval(timer); timer=null;
+    $('toggle').textContent='▶ Start'; $('speedReadout').textContent='0 km/h';
+  }
+  function step(dir){
+    const kmh = Number($('speed').value);
+    const km = kmh/3600; // one-second step
+    const diagonal = ['NE','NW','SE','SW'].includes(dir);
+    const d = km/(diagonal?Math.SQRT2:1);
+    const latSign = dir.includes('N')?1:dir.includes('S')?-1:0;
+    const lngSign = dir.includes('E')?1:dir.includes('W')?-1:0;
+    const next = L.latLng(
+      Math.max(-85,Math.min(85,pos.lat + latSign*d/111.32)),
+      pos.lng + lngSign*d/(111.32*Math.max(.05,Math.cos(pos.lat*Math.PI/180)))
+    );
+    moved += km; setPos(next);
+  }
+  let direction='N';
+  document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>{
+    direction=b.dataset.dir; if(running) { stop(); start(); } else step(direction);
+  }));
+  function start(){
+    if(running){stop();return}
+    running=true; $('toggle').textContent='Ⅱ Pause';
+    $('speedReadout').textContent=$('speed').value+' km/h';
+    timer=setInterval(()=>step(direction),1000);
+  }
+  $('toggle').addEventListener('click',start);
+  $('reset').addEventListener('click',()=>{
+    stop(); moved=0; setPos(L.latLng(-33.8688,151.2093),true);
+    $('speedReadout').textContent='0 km/h';
+  });
+  async function search(){
+    const q=$('search').value.trim(); if(!q)return;
+    $('searchBtn').disabled=true; $('searchBtn').textContent='…';
+    try{
+      const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent(q);
+      const r=await fetch(url,{headers:{'Accept-Language':'en'}});
+      const data=await r.json();
+      if(!data.length){alert('No place found. Try a more specific search.');return}
+      const p=L.latLng(Number(data[0].lat),Number(data[0].lon));
+      stop(); setPos(p,true); map.setZoom(15);
+      $('place').textContent=data[0].display_name+' · fictional display only';
+    }catch(e){alert('Could not search right now. Check your internet connection and try again.')}
+    finally{$('searchBtn').disabled=false;$('searchBtn').textContent='Search'}
+  }
+  $('searchBtn').addEventListener('click',search);
+  $('search').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
+  $('useSearch').addEventListener('click',()=>{stop();setPos(marker.getLatLng(),true)});
+  update();
+})();
+</script>
+</body>
+</html>
